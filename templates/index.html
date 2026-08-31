@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gesture Recognition Dashboard</title>
+    <style>
+        :root {
+            --bg-deep: #0f0f1a;
+            --bg-panel: #171728;
+            --accent: #7c5cff;
+            --accent-2: #22d3c5;
+            --text-main: #eceaf7;
+            --text-dim: #9591b3;
+            --border: #2a2a45;
+            --danger: #ff5c7a;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: radial-gradient(circle at top left, #1c1c3a 0%, var(--bg-deep) 55%);
+            color: var(--text-main);
+            min-height: 100vh;
+            padding: 32px 24px 60px;
+        }
+        header { text-align: center; margin-bottom: 32px; }
+        header h1 {
+            font-size: 2.1rem; margin: 0 0 6px;
+            background: linear-gradient(90deg, var(--accent), var(--accent-2));
+            -webkit-background-clip: text; background-clip: text; color: transparent;
+            font-weight: 700;
+        }
+        header p { color: var(--text-dim); margin: 0; font-size: 0.95rem; }
+        .stats-row {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 14px; max-width: 1200px; margin: 0 auto 28px;
+        }
+        .stat-card {
+            background: var(--bg-panel); border: 1px solid var(--border);
+            border-radius: 14px; padding: 16px 18px; text-align: center;
+        }
+        .stat-card .icon { font-size: 1.6rem; }
+        .stat-card .value { font-size: 1.6rem; font-weight: 700; margin: 4px 0 2px; }
+        .stat-card .label { font-size: 0.78rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.04em; }
+        .main-grid {
+            display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px;
+            max-width: 1200px; margin: 0 auto;
+        }
+        @media (max-width: 860px) { .main-grid { grid-template-columns: 1fr; } }
+        .panel { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+        .panel h2 {
+            font-size: 1rem; margin: 0 0 14px; color: var(--text-dim);
+            text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600;
+        }
+        .video-wrap { position: relative; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: #000; }
+        .video-wrap img { display: block; width: 100%; height: auto; }
+        .live-badge {
+            position: absolute; top: 12px; left: 12px;
+            background: rgba(15, 15, 26, 0.85); border: 1px solid var(--accent);
+            border-radius: 999px; padding: 6px 14px; font-size: 0.8rem;
+            display: flex; align-items: center; gap: 8px;
+        }
+        .live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); animation: pulse 1.4s infinite; }
+        @keyframes pulse {
+            0%   { box-shadow: 0 0 0 0 rgba(255,92,122,0.6); }
+            70%  { box-shadow: 0 0 0 8px rgba(255,92,122,0); }
+            100% { box-shadow: 0 0 0 0 rgba(255,92,122,0); }
+        }
+        table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        thead th { text-align: left; padding: 10px 10px; color: var(--text-dim); font-weight: 600; border-bottom: 1px solid var(--border); }
+        tbody td { padding: 10px 10px; border-bottom: 1px solid var(--border); }
+        tbody tr:hover { background: rgba(124, 92, 255, 0.06); }
+        .gesture-pill {
+            display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+            border-radius: 999px; background: rgba(124, 92, 255, 0.15); border: 1px solid var(--accent); font-size: 0.82rem;
+        }
+        .gesture-pill.drowsy { background: rgba(255, 92, 122, 0.15); border-color: var(--danger); }
+        .empty-row td { text-align: center; color: var(--text-dim); padding: 24px 0; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>Gesture Recognition Dashboard</h1>
+        <p>Real-time hand gesture &amp; drowsiness detection</p>
+    </header>
+
+    <div class="stats-row" id="stats-row">
+        <div class="stat-card">
+            <div class="icon">📊</div>
+            <div class="value" id="stat-total">0</div>
+            <div class="label">Total Events</div>
+        </div>
+    </div>
+
+    <div class="main-grid">
+        <div class="panel">
+            <h2>Live Video Feed</h2>
+            <div class="video-wrap">
+                <span class="live-badge"><span class="live-dot"></span> LIVE</span>
+                <img src="{{ url_for('video_feed') }}">
+            </div>
+        </div>
+
+        <div class="panel">
+            <h2>Detected Gestures</h2>
+            <table>
+                <thead>
+                    <tr><th>Time</th><th>Gesture</th></tr>
+                </thead>
+                <tbody id="gesture-table">
+                    <tr class="empty-row"><td colspan="2">Loading data...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const ICONS = {
+            "Thumbs Up": "👍",
+            "Fist": "✊",
+            "Open Palm": "✋",
+            "Peace Sign": "✌️",
+            "Hand Detected": "🖐️",
+            "Drowsiness Detected": "😴"
+        };
+
+        function iconFor(gesture) { return ICONS[gesture] || "🤖"; }
+
+        function loadGestures() {
+            fetch('/logs')
+                .then(response => response.json())
+                .then(data => {
+                    const tableBody = document.getElementById('gesture-table');
+                    tableBody.innerHTML = '';
+                    if (data.length === 0) {
+                        tableBody.innerHTML = '<tr class="empty-row"><td colspan="2">No gestures detected yet.</td></tr>';
+                        return;
+                    }
+                    data.forEach(log => {
+                        const row = document.createElement('tr');
+                        const isDrowsy = log.gesture === 'Drowsiness Detected';
+                        const time = log.timestamp.split(' ')[1] || log.timestamp;
+                        row.innerHTML = `
+                            <td>${time}</td>
+                            <td><span class="gesture-pill ${isDrowsy ? 'drowsy' : ''}">${iconFor(log.gesture)} ${log.gesture}</span></td>
+                        `;
+                        tableBody.appendChild(row);
+                    });
+                })
+                .catch(error => console.error("Error fetching gesture logs:", error));
+        }
+
+        function loadStats() {
+            fetch('/stats')
+                .then(response => response.json())
+                .then(data => {
+                    const statsRow = document.getElementById('stats-row');
+                    statsRow.innerHTML = `
+                        <div class="stat-card">
+                            <div class="icon">📊</div>
+                            <div class="value">${data.total}</div>
+                            <div class="label">Total Events</div>
+                        </div>
+                    `;
+                    Object.entries(data.counts).forEach(([gesture, count]) => {
+                        const card = document.createElement('div');
+                        card.className = 'stat-card';
+                        card.innerHTML = `
+                            <div class="icon">${iconFor(gesture)}</div>
+                            <div class="value">${count}</div>
+                            <div class="label">${gesture}</div>
+                        `;
+                        statsRow.appendChild(card);
+                    });
+                })
+                .catch(error => console.error("Error fetching stats:", error));
+        }
+
+        function refreshAll() { loadGestures(); loadStats(); }
+        setInterval(refreshAll, 3000);
+        refreshAll();
+    </script>
+</body>
+</html>
